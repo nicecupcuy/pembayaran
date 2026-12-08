@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pembayaran — nice-cup-uy</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/gun/gun.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            serif: ['"Playfair Display"', 'Georgia', 'serif'],
+          },
+          colors: {
+            espresso: '#3B2314',
+            espressoDark: '#24140A',
+            caramel: '#D97706',
+            caramelDark: '#B45309',
+            cream: '#FDF8F3',
+            latte: '#F5ECE1',
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+      background-color: #FDF8F3;
+      color: #3B2314;
+      overflow-x: hidden;
+    }
+    .font-display { font-family: 'Playfair Display', Georgia, serif; }
+    @keyframes pulseDot {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.35); opacity: 0.55; }
+    }
+    .animate-pulse-dot { animation: pulseDot 1.2s ease-in-out infinite; }
+
+    #orderCompletedOverlay {
+      position: fixed;
+      inset: 0;
+      z-index: 95;
+      background: radial-gradient(circle at center, #4E311E 0%, #3B2314 58%, #24140A 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      text-align: center;
+      color: #FDF8F3;
+      clip-path: circle(0% at 50% 50%);
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        clip-path 0.85s cubic-bezier(0.77, 0, 0.175, 1),
+        opacity 0.35s ease;
+    }
+
+    #orderCompletedOverlay.is-open {
+      clip-path: circle(155% at 50% 50%);
+      opacity: 1;
+      pointer-events: auto;
+    }
+
+    .complete-ring {
+      width: 104px;
+      height: 104px;
+      border-radius: 9999px;
+      background: rgba(253, 248, 243, 0.12);
+      border: 2px solid rgba(251, 191, 36, 0.45);
+      box-shadow: 0 18px 40px rgba(0, 0, 0, 0.35);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+      transform: scale(0.35);
+      opacity: 0;
+      transition:
+        transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) 0.32s,
+        opacity 0.35s ease 0.32s;
+    }
+
+    #orderCompletedOverlay.is-open .complete-ring {
+      transform: scale(1);
+      opacity: 1;
+    }
+
+    .complete-check-path {
+      stroke-dasharray: 64;
+      stroke-dashoffset: 64;
+      transition: stroke-dashoffset 0.55s ease-out 0.62s;
+    }
+
+    #orderCompletedOverlay.is-open .complete-check-path {
+      stroke-dashoffset: 0;
+    }
+
+    .complete-thanks-text {
+      opacity: 0;
+      transform: translateY(18px);
+      transition:
+        opacity 0.5s ease 0.82s,
+        transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.82s;
+    }
+
+    #orderCompletedOverlay.is-open .complete-thanks-text {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-cream text-espresso antialiased">
+  <div id="toastContainer" class="fixed top-20 right-4 z-[80] flex flex-col gap-2.5 max-w-sm w-[calc(100vw-2rem)] pointer-events-none"></div>
+
+  <!-- Overlay Animasi Menutup Saat Pesanan Selesai -->
+  <div id="orderCompletedOverlay" role="dialog" aria-modal="true" aria-labelledby="completedThanksHeading">
+    <div class="complete-ring">
+      <svg class="w-12 h-12 text-amber-300" fill="none" stroke="currentColor" stroke-width="3.6" viewBox="0 0 24 24">
+        <path class="complete-check-path" stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+      </svg>
+    </div>
+    <div class="complete-thanks-text max-w-md space-y-2">
+      <p id="completedOrderBadge" class="text-xs font-mono uppercase tracking-widest text-amber-300/90"></p>
+      <h2 id="completedThanksHeading" class="font-display text-2xl sm:text-3xl font-extrabold text-white leading-snug">
+        terimakasih telah order di nicecupuy!
+      </h2>
+      <p class="text-xs sm:text-sm text-amber-100/80 pt-1">
+        Pesanan Anda telah dikonfirmasi selesai oleh admin.
+      </p>
+    </div>
+  </div>
+
+  <!-- Topbar Khusus Halaman Bayar -->
+  <header class="sticky top-0 z-40 bg-espresso text-cream border-b border-amber-900/30 shadow-md">
+    <div class="max-w-xl mx-auto px-4 h-16 flex items-center justify-between gap-2">
+      <a href="./order.html" class="flex items-center gap-2.5 text-left group">
+        <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-amber-400 to-caramelDark text-espressoDark flex items-center justify-center shadow-sm">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M18 8h1a4 4 0 010 8h-1M2 8h16v9a4 4 0 01-4 4H6a4 4 0 01-4-4V8zm4-4v2m4-2v2m4-2v2" />
+          </svg>
+        </div>
+        <div>
+          <span class="font-display font-extrabold text-base tracking-tight text-white block leading-none">nice-cup-uy</span>
+          <span id="headerSubtitleMethod" class="text-[11px] text-amber-200/80">Pembayaran Customer</span>
+        </div>
+      </a>
+
+      <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-espressoDark border border-amber-500/30 text-[11px] font-bold text-amber-200">
+        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse-dot"></span>
+        <span>Live Status</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-xl w-full mx-auto px-4 py-6 space-y-5">
+    <!-- Tampilan Saat Pesanan Tidak Ditemukan -->
+    <div id="orderNotFoundCard" class="hidden bg-white rounded-3xl border border-amber-900/15 p-7 text-center shadow-md space-y-3">
+      <h1 class="font-display text-xl font-extrabold text-espresso">Pesanan Tidak Ditemukan</h1>
+      <p class="text-xs sm:text-sm text-espresso/70">
+        Tautan tidak memiliki data pesanan aktif. Silakan buat pesanan baru dari halaman menu.
+      </p>
+      <a href="./order.html" class="inline-flex items-center justify-center px-5 py-3 rounded-2xl bg-caramel hover:bg-caramelDark text-espressoDark font-extrabold text-sm shadow transition">
+        Kembali ke Menu Order
+      </a>
+    </div>
+
+    <!-- Tampilan Utama Pembayaran -->
+    <div id="activeOrderPaymentWrapper" class="hidden space-y-5">
+      <!-- Ringkasan Tagihan -->
+      <section class="bg-white rounded-3xl border border-amber-900/15 shadow-lg overflow-hidden">
+        <div class="bg-espresso text-cream px-5 py-4 flex items-center justify-between gap-2">
+          <div>
+            <p class="text-[11px] uppercase tracking-wider text-amber-200/75 font-bold">Nomor Pesanan</p>
+            <p id="payOrderNumber" class="font-mono text-2xl font-extrabold text-white tracking-tight">#CUPCUY-001</p>
+          </div>
+          <span id="payStatusPill" class="px-3 py-1 rounded-full text-xs font-extrabold border bg-amber-100 text-amber-900 border-amber-300">
+            Menunggu Bukti Bayar
+          </span>
+        </div>
+
+        <div class="p-5 space-y-4">
+          <div class="rounded-2xl bg-latte p-4 border border-amber-900/10 flex items-center justify-between gap-3">
+            <div>
+              <p class="text-[11px] font-bold uppercase tracking-wider text-espresso/60">Total Tagihan</p>
+              <p id="payTotalAmount" class="font-display text-2xl sm:text-3xl font-extrabold text-espresso mt-0.5">Rp 0</p>
+              <p id="payCustomerMeta" class="text-xs text-espresso/75 mt-1 font-medium">-</p>
+            </div>
+            <div class="text-right">
+              <span class="text-[11px] font-bold text-espresso/60 block">Metode</span>
+              <span id="payMethodBadge" class="inline-block mt-1 px-2.5 py-1 rounded-xl bg-white text-espresso font-extrabold text-xs border border-amber-900/15">QRIS</span>
+            </div>
+          </div>
+
+          <div class="border-t border-dashed border-amber-900/15 pt-3 space-y-2 text-xs">
+            <p class="text-[11px] font-extrabold uppercase tracking-wider text-espresso/55">Rincian Item</p>
+            <div id="payItemsList" class="space-y-1.5"></div>
+            <div class="pt-2 mt-2 border-t border-amber-900/10 space-y-1 text-espresso/75">
+              <div class="flex justify-between font-bold text-espresso">
+                <span>Subtotal (Tanpa PPN)</span>
+                <span id="paySubtotalAmount">Rp 0</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Banner Status Progres -->
+      <section id="statusProgressBanner" class="hidden rounded-3xl border p-5 shadow-sm space-y-2 bg-white border-amber-900/15">
+        <div class="flex items-start gap-3">
+          <span id="statusBannerDot" class="w-3 h-3 rounded-full bg-purple-600 animate-pulse-dot mt-1 shrink-0"></span>
+          <div class="space-y-1">
+            <h2 id="statusBannerTitle" class="font-display text-lg font-extrabold text-espresso">Sedang Dicek Admin</h2>
+            <p id="statusBannerDesc" class="text-xs text-espresso/75 leading-relaxed">
+              Bukti pembayaran Anda sudah terkirim. Mohon tunggu admin memverifikasi saldo masuk.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tampilan Khusus Jika Memilih Bayar di Kasir -->
+      <section id="cashierPaymentSection" class="hidden bg-white rounded-3xl border border-amber-900/15 p-5 sm:p-6 shadow-md text-center space-y-3">
+        <div class="rounded-2xl bg-gradient-to-r from-espressoDark via-espresso to-amber-950 text-cream px-4 py-3 border border-amber-400/30 flex items-center justify-between gap-2 text-left">
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse-dot shrink-0"></span>
+            <p class="text-xs sm:text-sm font-extrabold text-amber-300">Pembayaran di Kasir</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-caramel text-espressoDark text-[10px] font-extrabold uppercase shrink-0">Kasir</span>
+        </div>
+        <div class="rounded-2xl bg-latte p-5 border border-amber-900/10">
+          <p class="text-sm sm:text-base font-extrabold text-espresso leading-relaxed">
+            silahkan bayar di kasir dan tunggu kasir mengkonfirmasi pembayaran serta memproses pesananmu.
+          </p>
+        </div>
+      </section>
+
+      <!-- Bagian Scan QRIS Pembayaran -->
+      <section id="qrisScanSection" class="bg-white rounded-3xl border border-amber-900/15 p-5 sm:p-6 shadow-md text-center space-y-4">
+        <div class="rounded-2xl bg-gradient-to-r from-espressoDark via-espresso to-amber-950 text-cream px-4 py-3 border border-amber-400/30 flex items-center justify-between gap-2 text-left">
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-amber-400 animate-pulse-dot shrink-0"></span>
+            <div>
+              <p class="text-xs sm:text-sm font-extrabold text-amber-300">Scan di sini untuk melakukan pembayaran QRIS</p>
+              <p class="text-[11px] text-amber-100/80">
+                File QRIS: <code id="qrisActiveFileLabel" class="font-bold text-amber-300">./QRISS.jpeg</code>
+              </p>
+            </div>
+          </div>
+          <span class="px-2.5 py-1 rounded-lg bg-caramel text-espressoDark text-[10px] font-extrabold uppercase shrink-0">QRIS</span>
+        </div>
+
+        <div>
+          <h2 id="qrisMerchantName" class="font-display text-xl font-extrabold text-espresso">nice-cup-uy Coffee</h2>
+          <p id="qrisMerchantNmid" class="text-xs text-espresso/65 font-mono mt-0.5">NMID: ID1026009988112</p>
+        </div>
+
+        <div class="bg-cream p-3.5 sm:p-4 rounded-2xl border-2 border-caramel/40 inline-block mx-auto space-y-2.5">
+          <div class="bg-white p-2 rounded-xl border border-amber-900/10">
+            <img id="qrisImageDisplay" src="" alt="QRIS nice-cup-uy" onerror="handleQrisLoadError(this)" class="w-52 h-52 sm:w-60 sm:h-60 object-contain mx-auto rounded-xl" />
+            <div id="qrisMissingFallback" class="hidden w-52 h-52 sm:w-60 sm:h-60 rounded-xl bg-latte border border-dashed border-amber-900/30 flex-col items-center justify-center p-4 text-center">
+              <p class="text-xs font-extrabold text-espresso">Gambar QRIS belum ditemukan</p>
+              <p id="qrisMissingPathHint" class="text-[11px] text-espresso/70 mt-1">Pastikan ./QRISS.jpeg ada di folder yang sama.</p>
+            </div>
+          </div>
+          <p class="text-xs font-extrabold text-caramelDark tracking-wide uppercase">Scan di sini untuk melakukan pembayaran</p>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-center gap-2">
+          <button type="button" onclick="openQrisZoomModal()" class="px-4 py-2.5 rounded-xl bg-espresso hover:bg-espressoDark text-white text-xs font-extrabold transition">
+            Perbesar QRIS
+          </button>
+        </div>
+      </section>
+
+      <!-- Bagian Upload Bukti Pembayaran -->
+      <section id="proofUploadSection" class="bg-white rounded-3xl border border-amber-900/15 p-5 sm:p-6 shadow-md space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="font-display text-lg font-extrabold text-espresso">Bukti Pembayaran / Transfer</h3>
+          <span id="proofTimestampBadge" class="text-[11px] font-semibold text-espresso/55">Belum dikirim</span>
+        </div>
+
+        <form id="uploadProofForm" onsubmit="submitPaymentProof(event)" class="space-y-4">
+          <div class="relative min-h-[180px] rounded-2xl bg-cream border-2 border-dashed border-amber-900/25 overflow-hidden flex items-center justify-center p-3">
+            <img id="proofFormPreviewImg" src="" alt="Pratinjau Bukti Pembayaran" class="hidden max-h-56 w-auto object-contain rounded-xl" />
+            <div id="proofFormPlaceholder" class="text-center space-y-1.5">
+              <p class="text-xs sm:text-sm font-extrabold text-espresso">Ketuk untuk pilih foto bukti transfer</p>
+              <p class="text-[11px] text-espresso/65">Format JPG, PNG, atau WEBP (otomatis dikompres)</p>
+            </div>
+            <input id="proofFileInput" type="file" accept="image/*" onchange="handleProofFileChange(event)" class="absolute inset-0 opacity-0 cursor-pointer" title="Unggah Bukti Pembayaran" />
+          </div>
+
+          <button id="btnSubmitProof" type="submit" disabled class="w-full py-3.5 px-4 rounded-2xl bg-caramel hover:bg-caramelDark disabled:opacity-45 disabled:pointer-events-none text-espressoDark font-extrabold text-sm shadow-lg transition">
+            Kirim Bukti Pembayaran
+          </button>
+        </form>
+
+        <div id="submittedProofBox" class="hidden space-y-3">
+          <div class="rounded-2xl bg-cream border border-amber-900/15 p-3 flex items-center justify-center">
+            <img id="submittedProofImg" src="" alt="Bukti Pembayaran Terkirim" class="max-h-64 w-auto object-contain rounded-xl" />
+          </div>
+          <p class="text-xs text-espresso/70 text-center">
+            Bukti pembayaran telah dikirim. Status pesanan akan otomatis diperbarui saat admin menekan <strong>Saldo Masuk</strong>.
+          </p>
+        </div>
+      </section>
+
+      <div>
+        <a href="./order.html" class="w-full py-3 px-4 rounded-2xl bg-white hover:bg-latte text-espresso border border-amber-900/20 font-bold text-xs sm:text-sm transition flex items-center justify-center gap-2">
+          <span>Kembali ke Menu &amp; Kasir</span>
+        </a>
+      </div>
+    </div>
+  </main>
+
+  <!-- Modal Zoom QRIS -->
+  <div id="qrisZoomModal" class="fixed inset-0 z-[70] hidden items-center justify-center p-4">
+    <div onclick="closeQrisZoomModal()" class="fixed inset-0 bg-espressoDark/80 backdrop-blur-xs"></div>
+    <div class="relative bg-white rounded-3xl max-w-sm w-full p-6 text-center shadow-2xl border border-amber-900/20 space-y-4">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-extrabold uppercase tracking-wider text-caramelDark">Mode Scan QRIS</span>
+        <button type="button" onclick="closeQrisZoomModal()" class="w-8 h-8 rounded-xl bg-latte hover:bg-amber-100 text-espresso font-bold flex items-center justify-center">&times;</button>
+      </div>
+      <h3 id="zoomMerchantName" class="font-display text-lg font-extrabold text-espresso">nice-cup-uy Coffee</h3>
+      <img id="qrisZoomImg" src="" alt="QRIS Diperbesar" class="w-64 h-64 sm:w-72 sm:h-72 object-contain mx-auto rounded-2xl border border-amber-900/15 bg-cream p-2" />
+      <p id="zoomTagihanText" class="font-display text-xl font-extrabold text-espresso">Rp 0</p>
+    </div>
+  </div>
+
+  <footer class="mt-auto py-5 border-t border-amber-900/10 bg-white text-center text-xs text-espresso/60">
+    <p class="font-bold text-espresso">nice-cup-uy &bull; Pembayaran Customer</p>
+    <p class="mt-0.5">Terhubung dengan <a href="./order.html" class="font-semibold text-espresso underline">order.html</a></p>
+  </footer>
+
+  <script>
+    const PAYMENT_PAGE_URL = (() => {
+      try { return new URL('./bayar.html', window.location.href).href; }
+      catch (e) { return './bayar.html'; }
+    })();
+    const QRIS_IMAGE_FILE = './QRISS.jpeg';
+    const LIVE_SYNC_URL = 'https://nice-cup-uy-live-default-rtdb.asia-southeast1.firebasedatabase.app';
+    const QRIS_MERCHANT_NAME = 'nice-cup-uy Coffee';
+    const QRIS_MERCHANT_NMID = 'NMID: ID1026009988112';
+
+    const CHANNEL_NAME = 'nice_cup_uy_live_channel';
+    const GUN_NAMESPACE = 'nice_cup_uy_live_orders_v3';
+    const GUN_PEERS = ['https://gun-manhattan.herokuapp.com/gun', 'https://relay.peer.ooo/gun'];
+    const STORAGE_KEYS = {
+      orders: 'nice_cup_uy_orders_v1',
+      lastOrder: 'nice_cup_uy_last_order_v1',
+      qrisFile: 'nice_cup_uy_qris_file_v1',
+    };
+    const STATUS_RANK = {
+      'Menunggu Bukti Bayar': 1,
+      'Sedang Dicek Admin': 2,
+      'Sedang Diproses': 3,
+      'Sedang Dibuat': 4,
+      'Selesai': 5,
+    };
+
+    let gunOrdersNode = null;
+    let liveChannel = null;
+    let pollingTimer = null;
+    let orders = [];
+    let currentOrderNumber = '';
+    let pendingProofDataUrl = '';
+    let lastKnownStatus = '';
+    let lastDigest = '';
+    let isPullingCloud = false;
+    let isSubmittingProof = false;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const toFirebaseOrderKey = (code) => String(code || '').trim().replace(/[.#$[\]/%]/g, '_') || 'order_unknown';
+    const getQueryParams = () => {
+      try { return new URLSearchParams(window.location.search); }
+      catch (e) { return new URLSearchParams(); }
+    };
+
+    function setOrderCompletedOverlay(isOpen, orderCode) {
+      const overlay = document.getElementById('orderCompletedOverlay');
+      if (!overlay) return;
+      const badge = document.getElementById('completedOrderBadge');
+      if (badge && orderCode) badge.textContent = `Pesanan ${orderCode}`;
+      if (isOpen) {
+        closeQrisZoomModal();
+        requestAnimationFrame(() => {
+          overlay.classList.add('is-open');
+        });
+      } else {
+        overlay.classList.remove('is-open');
+      }
+    }
+
+    function decodeOrderPayloadFromUrl() {
+      const params = getQueryParams();
+      const raw = (params.get('data') || '').trim();
+      if (!raw) return null;
+      try {
+        const b64 = raw.replace(/-/g, '+').replace(/_/g, '/');
+        const padded = b64 + '==='.slice((b64.length + 3) % 4);
+        const binary = atob(padded);
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+        const parsed = JSON.parse(new TextDecoder().decode(bytes));
+        if (!parsed || !parsed.o) return null;
+        const subVal = Number(parsed.sub || 0);
+        const totVal = Number(parsed.tot || subVal || 0);
+        return {
+          orderNumber: parsed.o,
+          accessToken: params.get('token') || '',
+          customerName: parsed.c || 'Pelanggan',
+          serviceType: 'Take Away',
+          items: Array.isArray(parsed.it)
+            ? parsed.it.map((x) => ({ name: x.n || 'Menu', price: Number(x.p || 0), qty: Number(x.q || 1), note: x.nt || '' }))
+            : [],
+          subtotal: subVal,
+          tax: 0,
+          total: totVal,
+          paymentMethod: parsed.pm || 'QRIS',
+          qrisImageFile: parsed.q || params.get('qris') || QRIS_IMAGE_FILE,
+          status: 'Menunggu Bukti Bayar',
+          proofImage: '',
+          proofUploadedAt: '',
+          updatedAt: 0,
+        };
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function getOrderNumberFromQuery() {
+      const params = getQueryParams();
+      const fromParam = (params.get('order') || '').trim();
+      if (fromParam) return fromParam;
+      const fromUrlData = decodeOrderPayloadFromUrl();
+      if (fromUrlData && fromUrlData.orderNumber) return fromUrlData.orderNumber;
+      return (localStorage.getItem(STORAGE_KEYS.lastOrder) || '').trim();
+    }
+
+    function resolveActiveQrisFile(targetOrder) {
+      const params = getQueryParams();
+      return (params.get('qris') || '').trim()
+        || (targetOrder && targetOrder.qrisImageFile ? String(targetOrder.qrisImageFile).trim() : '')
+        || (localStorage.getItem(STORAGE_KEYS.qrisFile) || '').trim()
+        || QRIS_IMAGE_FILE;
+    }
+
+    function mergeOrderRecords(localOrd, remoteOrd) {
+      if (!localOrd) return remoteOrd;
+      if (!remoteOrd) return localOrd;
+      const localRank = STATUS_RANK[localOrd.status] || 0;
+      const remoteRank = STATUS_RANK[remoteOrd.status] || 0;
+      const localTs = Number(localOrd.updatedAt || 0);
+      const remoteTs = Number(remoteOrd.updatedAt || 0);
+      const preferRemote = remoteRank > localRank || (remoteRank === localRank && remoteTs >= localTs);
+      const merged = preferRemote ? { ...localOrd, ...remoteOrd } : { ...remoteOrd, ...localOrd };
+      merged.serviceType = 'Take Away';
+      merged.paymentMethod = merged.paymentMethod || 'QRIS';
+      merged.proofImage = remoteOrd.proofImage || localOrd.proofImage || '';
+      merged.proofUploadedAt = remoteOrd.proofUploadedAt || localOrd.proofUploadedAt || '';
+      merged.processedAt = remoteOrd.processedAt || localOrd.processedAt || '';
+      if ((!merged.items || merged.items.length === 0) && Array.isArray(localOrd.items) && localOrd.items.length > 0) {
+        merged.items = localOrd.items;
+      }
+      return merged;
+    }
+
+    function ensureFallbackOrderFromQuery() {
+      if (!currentOrderNumber) return;
+      const idx = orders.findIndex((o) => o.orderNumber === currentOrderNumber);
+      const params = getQueryParams();
+      const urlOrder = decodeOrderPayloadFromUrl();
+      if (idx > -1) {
+        if (urlOrder) {
+          const existing = orders[idx];
+          const subVal = Number(existing.subtotal) > 0 ? Number(existing.subtotal) : urlOrder.subtotal;
+          orders[idx] = {
+            ...urlOrder,
+            ...existing,
+            serviceType: 'Take Away',
+            paymentMethod: existing.paymentMethod || urlOrder.paymentMethod || 'QRIS',
+            items: (existing.items && existing.items.length > 0) ? existing.items : urlOrder.items,
+            subtotal: subVal,
+            tax: 0,
+            total: subVal,
+          };
+        }
+        return;
+      }
+      if (urlOrder && urlOrder.orderNumber === currentOrderNumber) {
+        orders.unshift(urlOrder);
+        return;
+      }
+      orders.unshift({
+        orderNumber: currentOrderNumber,
+        accessToken: (params.get('token') || '').trim(),
+        customerName: 'Pelanggan',
+        serviceType: 'Take Away',
+        items: [],
+        subtotal: 0,
+        tax: 0,
+        total: 0,
+        paymentMethod: 'QRIS',
+        qrisImageFile: (params.get('qris') || QRIS_IMAGE_FILE).trim(),
+        status: 'Menunggu Bukti Bayar',
+        proofImage: '',
+        proofUploadedAt: '',
+        updatedAt: 0,
+      });
+    }
+
+    function loadOrdersFromStorage() {
+      try {
+        const raw = JSON.parse(localStorage.getItem(STORAGE_KEYS.orders));
+        orders = Array.isArray(raw) ? raw : [];
+      } catch (e) {
+        orders = [];
+      }
+      ensureFallbackOrderFromQuery();
+      try { localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders)); } catch (e) {}
+    }
+
+    const computeDigest = (list) => (list || [])
+      .map((o) => `${o.orderNumber}|${o.status}|${o.paymentMethod || 'QRIS'}|${o.total || 0}|${o.proofUploadedAt || ''}|${o.processedAt || ''}|${o.updatedAt || 0}`)
+      .join('||');
+
+    function initGunSync() {
+      if (typeof window.Gun !== 'function' || !currentOrderNumber) return;
+      try {
+        const gunDb = window.Gun({ peers: GUN_PEERS, localStorage: false });
+        gunOrdersNode = gunDb.get(GUN_NAMESPACE);
+        gunOrdersNode.get(toFirebaseOrderKey(currentOrderNumber)).on((msg) => {
+          if (!msg || typeof msg !== 'object' || !msg.payload || isSubmittingProof) return;
+          try {
+            const remoteOrder = JSON.parse(msg.payload);
+            if (!remoteOrder || remoteOrder.orderNumber !== currentOrderNumber) return;
+            loadOrdersFromStorage();
+            const idx = orders.findIndex((o) => o.orderNumber === currentOrderNumber);
+            const merged = idx > -1 ? mergeOrderRecords(orders[idx], remoteOrder) : remoteOrder;
+            const prevDigest = lastDigest;
+            if (idx > -1) orders[idx] = merged;
+            else orders.unshift(merged);
+            localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+            if (computeDigest(orders) !== prevDigest) renderPaymentPage(true);
+          } catch (e) {}
+        });
+      } catch (e) {}
+    }
+
+    async function pushOrderToCloud(orderObj, showErrorToast, maxRetries = 2) {
+      if (!orderObj || !orderObj.orderNumber) return false;
+      const safeKey = toFirebaseOrderKey(orderObj.orderNumber);
+      if (gunOrdersNode) {
+        try { gunOrdersNode.get(safeKey).put({ payload: JSON.stringify(orderObj), updatedAt: Date.now() }); } catch (e) {}
+      }
+      if (!LIVE_SYNC_URL) return true;
+      const endpoint = `${LIVE_SYNC_URL.replace(/\/+$/, '')}/orders/${safeKey}.json`;
+      const payload = JSON.stringify(orderObj);
+      for (let attempt = 0; attempt <= maxRetries; attempt++) {
+        try {
+          const res = await fetch(endpoint, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: payload });
+          if (res.ok) return true;
+          if (attempt === maxRetries && showErrorToast) {
+            showToast(`Gagal kirim ke Firebase (HTTP ${res.status}). Periksa Rules database.`, 'warn');
+          }
+        } catch (e) {
+          if (attempt === maxRetries && showErrorToast) {
+            showToast('Koneksi ke Firebase gagal saat mengirim data.', 'warn');
+          }
+        }
+        if (attempt < maxRetries) await sleep(600 * (attempt + 1));
+      }
+      return false;
+    }
+
+    async function pullOrderFromCloud(notifyOnUpdate) {
+      if (!LIVE_SYNC_URL || !currentOrderNumber || isPullingCloud || isSubmittingProof) return;
+      isPullingCloud = true;
+      try {
+        const endpoint = `${LIVE_SYNC_URL.replace(/\/+$/, '')}/orders/${toFirebaseOrderKey(currentOrderNumber)}.json`;
+        const res = await fetch(endpoint);
+        if (!res.ok) return;
+        const remote = await res.json();
+        if (!remote || !remote.orderNumber) return;
+        const idx = orders.findIndex((o) => o.orderNumber === currentOrderNumber);
+        const merged = idx > -1 ? mergeOrderRecords(orders[idx], remote) : remote;
+        const prevDigest = lastDigest;
+        if (idx > -1) orders[idx] = merged;
+        else orders.unshift(merged);
+        localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+        if (computeDigest(orders) !== prevDigest) renderPaymentPage(Boolean(notifyOnUpdate));
+      } catch (e) {} finally {
+        isPullingCloud = false;
+      }
+    }
+
+    async function saveOrdersAndBroadcast(eventType, showCloudErrorToast) {
+      try {
+        localStorage.setItem(STORAGE_KEYS.orders, JSON.stringify(orders));
+        if (currentOrderNumber) localStorage.setItem(STORAGE_KEYS.lastOrder, currentOrderNumber);
+        lastDigest = computeDigest(orders);
+      } catch (e) {
+        showToast('Gagal menyimpan bukti bayar (ukuran file terlalu besar).', 'warn');
+        return false;
+      }
+      const activeOrder = orders.find((o) => o.orderNumber === currentOrderNumber);
+      const syncedOk = activeOrder ? await pushOrderToCloud(activeOrder, Boolean(showCloudErrorToast), 2) : true;
+      if (liveChannel && eventType) {
+        try { liveChannel.postMessage({ type: eventType, orderNumber: currentOrderNumber, timestamp: Date.now() }); } catch (e) {}
+      }
+      return syncedOk;
+    }
+
+    const formatIDR = (amt) => 'Rp ' + Math.round(Number(amt || 0)).toLocaleString('id-ID');
+    const escapeHtml = (txt) => String(txt || '')
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+    function showToast(message, variant) {
+      const container = document.getElementById('toastContainer');
+      const el = document.createElement('div');
+      const styleClass = variant === 'warn'
+        ? 'bg-amber-600 text-white border-amber-500'
+        : variant === 'info'
+        ? 'bg-espresso text-cream border-amber-500/30'
+        : 'bg-emerald-700 text-white border-emerald-500';
+      el.className = `${styleClass} border px-4 py-3 rounded-2xl shadow-xl text-xs sm:text-sm font-bold pointer-events-auto transition-all`;
+      el.textContent = message;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.style.opacity = '0';
+        el.style.transform = 'translateY(-8px)';
+        setTimeout(() => el.remove(), 220);
+      }, 2800);
+    }
+
+    function getStatusPillStyle(status) {
+      const map = {
+        'Menunggu Bukti Bayar': 'bg-amber-100 text-amber-900 border-amber-300',
+        'Sedang Dicek Admin': 'bg-purple-100 text-purple-900 border-purple-300',
+        'Sedang Diproses': 'bg-sky-100 text-sky-900 border-sky-300',
+        'Sedang Dibuat': 'bg-indigo-100 text-indigo-900 border-indigo-300',
+        'Selesai': 'bg-emerald-100 text-emerald-900 border-emerald-300',
+      };
+      return `px-3 py-1 rounded-full text-xs font-extrabold border ${map[status] || map['Selesai']}`;
+    }
+
+    function renderPaymentPage(notifyOnUpdate) {
+      loadOrdersFromStorage();
+      lastDigest = computeDigest(orders);
+      const targetOrder = orders.find((o) => o.orderNumber === currentOrderNumber);
+
+      if (!targetOrder) {
+        setOrderCompletedOverlay(false);
+        document.getElementById('orderNotFoundCard').classList.remove('hidden');
+        document.getElementById('activeOrderPaymentWrapper').classList.add('hidden');
+        return;
+      }
+
+      document.getElementById('orderNotFoundCard').classList.add('hidden');
+      document.getElementById('activeOrderPaymentWrapper').classList.remove('hidden');
+
+      if (lastKnownStatus && lastKnownStatus !== targetOrder.status) {
+        if (targetOrder.status === 'Sedang Diproses') {
+          showToast(`Saldo masuk dikonfirmasi! Pesanan ${targetOrder.orderNumber} kini Sedang Diproses.`);
+        } else if (targetOrder.status === 'Sedang Dibuat') {
+          showToast(`Pesanan ${targetOrder.orderNumber} sedang dibuat!`, 'info');
+        } else if (targetOrder.status === 'Selesai') {
+          showToast(`Pesanan ${targetOrder.orderNumber} telah Selesai!`);
+        } else if (notifyOnUpdate) {
+          showToast(`Status ${targetOrder.orderNumber}: ${targetOrder.status}`, 'info');
+        }
+      }
+      lastKnownStatus = targetOrder.status;
+
+      setOrderCompletedOverlay(targetOrder.status === 'Selesai', targetOrder.orderNumber);
+
+      const method = targetOrder.paymentMethod || 'QRIS';
+      const isCashier = method === 'Bayar di kasir';
+      document.getElementById('headerSubtitleMethod').textContent = isCashier ? 'Bayar di Kasir' : 'Pembayaran QRIS Customer';
+      document.getElementById('payMethodBadge').textContent = method;
+
+      document.getElementById('cashierPaymentSection').classList.toggle('hidden', !isCashier);
+      document.getElementById('qrisScanSection').classList.toggle('hidden', isCashier);
+      document.getElementById('proofUploadSection').classList.toggle('hidden', isCashier);
+
+      const activeQrisFile = resolveActiveQrisFile(targetOrder);
+      document.getElementById('qrisActiveFileLabel').textContent = activeQrisFile;
+      document.getElementById('qrisMissingPathHint').textContent = `Periksa file "${activeQrisFile}" di folder yang sama dengan bayar.html.`;
+
+      const computedSubtotal = (targetOrder.items || []).reduce((s, it) => s + (Number(it.price || 0) * Number(it.qty || 0)), 0);
+      const subtotal = Number(targetOrder.subtotal) > 0 ? Number(targetOrder.subtotal) : computedSubtotal;
+      const total = subtotal;
+
+      document.getElementById('payOrderNumber').textContent = targetOrder.orderNumber;
+      document.getElementById('payTotalAmount').textContent = formatIDR(total);
+      document.getElementById('paySubtotalAmount').textContent = formatIDR(subtotal);
+      document.getElementById('payCustomerMeta').textContent = `${targetOrder.customerName} • Take Away`;
+
+      const statusPill = document.getElementById('payStatusPill');
+      statusPill.textContent = targetOrder.status;
+      statusPill.className = getStatusPillStyle(targetOrder.status);
+
+      document.getElementById('payItemsList').innerHTML = (targetOrder.items || []).map((it) => `
+        <div class="flex justify-between items-start gap-2">
+          <div>
+            <span class="font-bold text-espresso">${it.qty}x ${escapeHtml(it.name)}</span>
+            ${it.note ? `<p class="text-[11px] text-caramelDark font-medium">Catatan: ${escapeHtml(it.note)}</p>` : ''}
+          </div>
+          <span class="font-semibold text-espresso/80 shrink-0">${formatIDR(it.price * it.qty)}</span>
+        </div>
+      `).join('');
+
+      document.getElementById('qrisMerchantName').textContent = QRIS_MERCHANT_NAME;
+      document.getElementById('qrisMerchantNmid').textContent = QRIS_MERCHANT_NMID;
+      const qrisImg = document.getElementById('qrisImageDisplay');
+      const fallbackBox = document.getElementById('qrisMissingFallback');
+      fallbackBox.classList.add('hidden');
+      fallbackBox.classList.remove('flex');
+      qrisImg.classList.remove('hidden');
+      qrisImg.src = activeQrisFile;
+
+      const banner = document.getElementById('statusProgressBanner');
+      const bannerDot = document.getElementById('statusBannerDot');
+      const bannerTitle = document.getElementById('statusBannerTitle');
+      const bannerDesc = document.getElementById('statusBannerDesc');
+      const uploadForm = document.getElementById('uploadProofForm');
+      const submittedBox = document.getElementById('submittedProofBox');
+      const tsBadge = document.getElementById('proofTimestampBadge');
+
+      if (targetOrder.status === 'Menunggu Bukti Bayar') {
+        banner.classList.add('hidden');
+        uploadForm.classList.remove('hidden');
+        submittedBox.classList.add('hidden');
+        tsBadge.textContent = 'Belum dikirim';
+      } else {
+        banner.classList.remove('hidden');
+        uploadForm.classList.add('hidden');
+        submittedBox.classList.remove('hidden');
+        tsBadge.textContent = targetOrder.proofUploadedAt ? `Terkirim ${targetOrder.proofUploadedAt}` : 'Terkirim';
+        if (targetOrder.proofImage) document.getElementById('submittedProofImg').src = targetOrder.proofImage;
+
+        const bannerConfig = {
+          'Sedang Dicek Admin': {
+            cls: 'rounded-3xl border p-5 shadow-sm space-y-2 bg-purple-50/90 border-purple-300',
+            dot: 'w-3 h-3 rounded-full bg-purple-600 animate-pulse-dot mt-1 shrink-0',
+            title: 'Sedang Dicek Admin',
+            desc: 'Bukti transfer Anda sudah diterima. Admin sedang mengecek saldo masuk sebelum memproses pesanan.',
+          },
+          'Sedang Diproses': {
+            cls: 'rounded-3xl border p-5 shadow-sm space-y-2 bg-sky-50/90 border-sky-300',
+            dot: 'w-3 h-3 rounded-full bg-sky-600 animate-pulse-dot mt-1 shrink-0',
+            title: 'Pesanan Sedang Diproses',
+            desc: 'Pembayaran telah dikonfirmasi! Pesanan Anda sedang diproses.',
+          },
+          'Sedang Dibuat': {
+            cls: 'rounded-3xl border p-5 shadow-sm space-y-2 bg-indigo-50/90 border-indigo-300',
+            dot: 'w-3 h-3 rounded-full bg-indigo-600 animate-pulse-dot mt-1 shrink-0',
+            title: 'Sedang Dibuat',
+            desc: 'Barista sedang meracik pesanan Anda.',
+          },
+          'Selesai': {
+            cls: 'rounded-3xl border p-5 shadow-sm space-y-2 bg-emerald-50/90 border-emerald-300',
+            dot: 'w-3 h-3 rounded-full bg-emerald-600 mt-1 shrink-0',
+            title: 'Selesai',
+            desc: 'terimakasih telah order di nicecupuy!',
+          },
+        }[targetOrder.status];
+
+        if (bannerConfig) {
+          banner.className = bannerConfig.cls;
+          bannerDot.className = bannerConfig.dot;
+          bannerTitle.textContent = bannerConfig.title;
+          bannerDesc.textContent = bannerConfig.desc;
+        }
+      }
+    }
+
+    function handleQrisLoadError(imgEl) {
+      imgEl.classList.add('hidden');
+      const box = document.getElementById('qrisMissingFallback');
+      box.classList.remove('hidden');
+      box.classList.add('flex');
+    }
+
+    function handleProofFileChange(event) {
+      const file = event.target.files && event.target.files[0];
+      if (!file || !file.type.startsWith('image/')) {
+        showToast('Pilih file gambar JPG, PNG, atau WEBP.', 'warn');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          const maxDim = 640;
+          let w = img.width, h = img.height;
+          if (w > maxDim || h > maxDim) {
+            if (w >= h) { h = Math.round((h * maxDim) / w); w = maxDim; }
+            else { w = Math.round((w * maxDim) / h); h = maxDim; }
+          }
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+          pendingProofDataUrl = canvas.toDataURL('image/jpeg', 0.72);
+
+          const previewImg = document.getElementById('proofFormPreviewImg');
+          previewImg.src = pendingProofDataUrl;
+          previewImg.classList.remove('hidden');
+          document.getElementById('proofFormPlaceholder').classList.add('hidden');
+          document.getElementById('btnSubmitProof').disabled = false;
+          showToast('Bukti pembayaran siap dikirim.');
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    async function submitPaymentProof(event) {
+      event.preventDefault();
+      if (isSubmittingProof || !pendingProofDataUrl) {
+        if (!pendingProofDataUrl) showToast('Pilih foto bukti pembayaran terlebih dahulu.', 'warn');
+        return;
+      }
+      isSubmittingProof = true;
+      const submitBtn = document.getElementById('btnSubmitProof');
+      const prevBtnText = submitBtn ? submitBtn.textContent : 'Kirim Bukti Pembayaran';
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Mengirim Bukti...';
+      }
+      try {
+        loadOrdersFromStorage();
+        const idx = orders.findIndex((o) => o.orderNumber === currentOrderNumber);
+        if (idx === -1) {
+          showToast('Pesanan tidak ditemukan.', 'warn');
+          return;
+        }
+        const uploadedAt = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB';
+        orders[idx] = {
+          ...orders[idx],
+          status: 'Sedang Dicek Admin',
+          proofImage: pendingProofDataUrl,
+          proofUploadedAt: uploadedAt,
+          updatedAt: Date.now(),
+        };
+        const syncedOk = await saveOrdersAndBroadcast('PROOF_UPLOADED', true);
+        if (syncedOk) {
+          pendingProofDataUrl = '';
+          showToast('Bukti pembayaran terkirim ke admin! Status: Sedang Dicek Admin.');
+        } else {
+          showToast('Tersimpan lokal, namun sinkron cloud sempat tertunda.', 'warn');
+        }
+        renderPaymentPage(false);
+      } finally {
+        isSubmittingProof = false;
+        if (submitBtn) {
+          submitBtn.textContent = prevBtnText;
+          submitBtn.disabled = !pendingProofDataUrl;
+        }
+      }
+    }
+
+    function openQrisZoomModal() {
+      loadOrdersFromStorage();
+      const targetOrder = orders.find((o) => o.orderNumber === currentOrderNumber);
+      document.getElementById('zoomMerchantName').textContent = QRIS_MERCHANT_NAME;
+      document.getElementById('qrisZoomImg').src = resolveActiveQrisFile(targetOrder);
+      document.getElementById('zoomTagihanText').textContent = targetOrder ? formatIDR(targetOrder.total) : 'Rp 0';
+      const modal = document.getElementById('qrisZoomModal');
+      modal.classList.remove('hidden');
+      modal.classList.add('flex');
+    }
+
+    function closeQrisZoomModal() {
+      const modal = document.getElementById('qrisZoomModal');
+      modal.classList.add('hidden');
+      modal.classList.remove('flex');
+    }
+
+    function syncIfChanged(notify) {
+      if (isSubmittingProof) return;
+      try {
+        const raw = localStorage.getItem(STORAGE_KEYS.orders);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && computeDigest(parsed) !== lastDigest) renderPaymentPage(Boolean(notify));
+        }
+      } catch (e) {}
+      pullOrderFromCloud(notify);
+    }
+
+    function setupLiveSync() {
+      initGunSync();
+      if ('BroadcastChannel' in window) {
+        liveChannel = new BroadcastChannel(CHANNEL_NAME);
+        liveChannel.onmessage = () => { if (!isSubmittingProof) renderPaymentPage(true); };
+      }
+      window.addEventListener('storage', (event) => {
+        if (!isSubmittingProof && [STORAGE_KEYS.orders, STORAGE_KEYS.lastOrder, STORAGE_KEYS.qrisFile].includes(event.key)) {
+          renderPaymentPage(true);
+        }
+      });
+      window.addEventListener('focus', () => syncIfChanged(false));
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) syncIfChanged(false); });
+      if (pollingTimer) clearInterval(pollingTimer);
+      pollingTimer = setInterval(() => syncIfChanged(true), 2500);
+    }
+
+    window.addEventListener('DOMContentLoaded', () => {
+      currentOrderNumber = getOrderNumberFromQuery();
+      setupLiveSync();
+      renderPaymentPage(false);
+      const initialOrder = orders.find((o) => o.orderNumber === currentOrderNumber);
+      if (initialOrder) pushOrderToCloud(initialOrder, false, 1);
+      pullOrderFromCloud(false);
+    });
+  </script>
+</body>
+</html>
